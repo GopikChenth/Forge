@@ -76,6 +76,9 @@ const normalizeMilestones = (values) =>
       : []
   ).sort((a, b) => a - b);
 
+const toWeekdaySet = (activeWeekdays = ALL_WEEKDAYS) =>
+  new Set(normalizeActiveWeekdays(activeWeekdays));
+
 const getMilestonesForStreak = (streakValue) => {
   const streak = Math.max(
     0,
@@ -98,8 +101,7 @@ const getRewardForMilestone = (milestoneValue) => {
     return 0;
   }
 
-  const weekIndex = milestone / STREAK_REWARD_WEEK_LENGTH - 1;
-  const reward = STREAK_REWARD_BASE_GEMS * 2 ** weekIndex;
+  const reward = STREAK_REWARD_BASE_GEMS;
   if (!Number.isFinite(reward) || reward <= 0) {
     return 0;
   }
@@ -107,18 +109,16 @@ const getRewardForMilestone = (milestoneValue) => {
   return Math.floor(reward);
 };
 
-const shiftDateString = (dateStr, dayOffset) => {
+const isDateScheduledWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
-  if (!parsedDate || !Number.isFinite(dayOffset)) return null;
-  parsedDate.setDate(parsedDate.getDate() + dayOffset);
-  return formatLocalDate(parsedDate);
+  if (!parsedDate) return false;
+  return weekdaySet.has(parsedDate.getDay());
 };
 
-const getScheduledDateAtOrBefore = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const getScheduledDateAtOrBeforeWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return null;
 
-  const weekdaySet = new Set(normalizeActiveWeekdays(activeWeekdays));
   for (let i = 0; i < MAX_SCHEDULE_SCAN_DAYS; i++) {
     if (weekdaySet.has(parsedDate.getDay())) {
       return formatLocalDate(parsedDate);
@@ -129,11 +129,13 @@ const getScheduledDateAtOrBefore = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
   return null;
 };
 
-const getPreviousScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const getScheduledDateAtOrBefore = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  getScheduledDateAtOrBeforeWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
+const getPreviousScheduledDateWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return null;
 
-  const weekdaySet = new Set(normalizeActiveWeekdays(activeWeekdays));
   parsedDate.setDate(parsedDate.getDate() - 1);
 
   for (let i = 0; i < MAX_SCHEDULE_SCAN_DAYS; i++) {
@@ -146,11 +148,13 @@ const getPreviousScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
   return null;
 };
 
-const getNextScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const getPreviousScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  getPreviousScheduledDateWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
+const getNextScheduledDateWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return null;
 
-  const weekdaySet = new Set(normalizeActiveWeekdays(activeWeekdays));
   parsedDate.setDate(parsedDate.getDate() + 1);
 
   for (let i = 0; i < MAX_SCHEDULE_SCAN_DAYS; i++) {
@@ -163,19 +167,22 @@ const getNextScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
   return null;
 };
 
+const getNextScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  getNextScheduledDateWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
 const isDateScheduled = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
-  const parsedDate = parseLocalDate(dateStr);
-  if (!parsedDate) return false;
-  return new Set(normalizeActiveWeekdays(activeWeekdays)).has(parsedDate.getDay());
+  const weekdaySet = toWeekdaySet(activeWeekdays);
+  return isDateScheduledWithWeekdaySet(dateStr, weekdaySet);
 };
 
 const getFreezeTargetDateForToday = (activeWeekdays = ALL_WEEKDAYS) => {
   const today = getToday();
-  if (isDateScheduled(today, activeWeekdays)) {
-    return getPreviousScheduledDate(today, activeWeekdays);
+  const weekdaySet = toWeekdaySet(activeWeekdays);
+  if (isDateScheduledWithWeekdaySet(today, weekdaySet)) {
+    return getPreviousScheduledDateWithWeekdaySet(today, weekdaySet);
   }
 
-  return getScheduledDateAtOrBefore(today, activeWeekdays);
+  return getScheduledDateAtOrBeforeWithWeekdaySet(today, weekdaySet);
 };
 
 // Calculate streak from completedDates and frozenDates.
@@ -186,21 +193,21 @@ const calculateStreak = (
   frozenDates = [],
   activeWeekdays = ALL_WEEKDAYS
 ) => {
-  const safeWeekdays = normalizeActiveWeekdays(activeWeekdays);
+  const weekdaySet = toWeekdaySet(activeWeekdays);
   const completedSet = new Set(
     normalizeDateList(completedDates).filter((date) =>
-      isDateScheduled(date, safeWeekdays)
+      isDateScheduledWithWeekdaySet(date, weekdaySet)
     )
   );
   const frozenSet = new Set(
     normalizeDateList(frozenDates).filter((date) =>
-      isDateScheduled(date, safeWeekdays)
+      isDateScheduledWithWeekdaySet(date, weekdaySet)
     )
   );
   if (completedSet.size === 0) return 0;
 
   const today = getToday();
-  const cursorStart = getScheduledDateAtOrBefore(today, safeWeekdays);
+  const cursorStart = getScheduledDateAtOrBeforeWithWeekdaySet(today, weekdaySet);
   if (!cursorStart) return 0;
   if (!completedSet.has(cursorStart) && !frozenSet.has(cursorStart)) {
     return 0;
@@ -212,7 +219,7 @@ const calculateStreak = (
   while (cursor) {
     if (completedSet.has(cursor) || frozenSet.has(cursor)) {
       streak++;
-      cursor = getPreviousScheduledDate(cursor, safeWeekdays);
+      cursor = getPreviousScheduledDateWithWeekdaySet(cursor, weekdaySet);
       continue;
     }
 
@@ -227,12 +234,12 @@ const calculateMaximumHistoricalStreak = (
   frozenDates = [],
   activeWeekdays = ALL_WEEKDAYS
 ) => {
-  const safeWeekdays = normalizeActiveWeekdays(activeWeekdays);
+  const weekdaySet = toWeekdaySet(activeWeekdays);
   const completed = normalizeDateList(completedDates).filter((date) =>
-    isDateScheduled(date, safeWeekdays)
+    isDateScheduledWithWeekdaySet(date, weekdaySet)
   );
   const frozen = normalizeDateList(frozenDates).filter((date) =>
-    isDateScheduled(date, safeWeekdays)
+    isDateScheduledWithWeekdaySet(date, weekdaySet)
   );
 
   if (completed.length === 0) return 0;
@@ -241,7 +248,7 @@ const calculateMaximumHistoricalStreak = (
   const frozenSet = new Set(frozen);
   const continuityDates = normalizeDateList([...completed, ...frozen]);
   const earliestDate = continuityDates[continuityDates.length - 1];
-  const latestDate = getScheduledDateAtOrBefore(getToday(), safeWeekdays);
+  const latestDate = getScheduledDateAtOrBeforeWithWeekdaySet(getToday(), weekdaySet);
 
   if (!earliestDate || !latestDate || earliestDate > latestDate) return 0;
 
@@ -265,7 +272,7 @@ const calculateMaximumHistoricalStreak = (
 
     if (cursor >= latestDate) break;
 
-    const nextCursor = getNextScheduledDate(cursor, safeWeekdays);
+    const nextCursor = getNextScheduledDateWithWeekdaySet(cursor, weekdaySet);
     if (!nextCursor || nextCursor === cursor) break;
     cursor = nextCursor;
   }
@@ -367,7 +374,7 @@ const migratePersistedState = (persistedState, version) => {
   };
 
   // Migrate old stores to history-based gems so previous streak/freeze data is counted.
-  if ((version ?? 0) < 2) {
+  if ((version ?? 0) < 3) {
     migrated.gems = calculateGemBalanceFromHistory(habits);
   }
 
@@ -395,10 +402,11 @@ const applyMilestoneRewards = (
   };
 };
 
-const maybeConsumeFreezeForToday = (
+const maybeConsumeFreezeForDate = (
   habit,
   availableGems,
-  options = { manual: false }
+  targetDate,
+  options = { requireActiveStreak: false, allowCompletedDate: false }
 ) => {
   const safeGems = normalizeGems(availableGems);
   const frozenDates = normalizeDateList(habit?.frozenDates);
@@ -406,19 +414,19 @@ const maybeConsumeFreezeForToday = (
   const activeWeekdays = normalizeActiveWeekdays(habit?.activeWeekdays);
 
   if (safeGems < STREAK_FREEZE_GEM_COST) {
-    return { frozenDates, gemsSpent: 0, reason: "insufficient_gems" };
+    return { frozenDates, completedDates, gemsSpent: 0, reason: "insufficient_gems" };
+  }
+
+  if (typeof targetDate !== "string" || !DATE_PATTERN.test(targetDate)) {
+    return { frozenDates, completedDates, gemsSpent: 0, reason: "invalid_date" };
   }
 
   const today = getToday();
-  const missedScheduledDate = options?.manual
-    ? getFreezeTargetDateForToday(activeWeekdays)
-    : getPreviousScheduledDate(today, activeWeekdays);
-  const dayBeforeMissedScheduledDate = missedScheduledDate
-    ? getPreviousScheduledDate(missedScheduledDate, activeWeekdays)
-    : null;
-
-  if (!missedScheduledDate || !dayBeforeMissedScheduledDate) {
-    return { frozenDates, gemsSpent: 0, reason: "invalid_date" };
+  if (targetDate > today) {
+    return { frozenDates, completedDates, gemsSpent: 0, reason: "future_date" };
+  }
+  if (!isDateScheduled(targetDate, activeWeekdays)) {
+    return { frozenDates, completedDates, gemsSpent: 0, reason: "off_day" };
   }
 
   const continuityDates = new Set([
@@ -426,24 +434,38 @@ const maybeConsumeFreezeForToday = (
     ...frozenDates,
   ]);
 
-  const hasMissedDate = continuityDates.has(missedScheduledDate);
-  const hasDayBeforeMissed = continuityDates.has(dayBeforeMissedScheduledDate);
-  const freezeAlreadyUsedForMissedDate = frozenDates.includes(missedScheduledDate);
+  const hasDateInContinuity = continuityDates.has(targetDate);
+  const freezeAlreadyUsedForMissedDate = frozenDates.includes(targetDate);
+  const isCompletedDate = completedDates.includes(targetDate);
 
   if (freezeAlreadyUsedForMissedDate) {
-    return { frozenDates, gemsSpent: 0, reason: "already_frozen" };
+    return { frozenDates, completedDates, gemsSpent: 0, reason: "already_frozen" };
   }
 
-  if (hasMissedDate) {
-    return { frozenDates, gemsSpent: 0, reason: "no_missed_day" };
+  if (!options?.allowCompletedDate && hasDateInContinuity) {
+    return { frozenDates, completedDates, gemsSpent: 0, reason: "no_missed_day" };
   }
 
-  if (!hasDayBeforeMissed) {
-    return { frozenDates, gemsSpent: 0, reason: "no_active_streak" };
+  if (options?.requireActiveStreak) {
+    const dayBeforeMissedScheduledDate = getPreviousScheduledDate(
+      targetDate,
+      activeWeekdays
+    );
+    const hasDayBeforeMissed =
+      !!dayBeforeMissedScheduledDate &&
+      continuityDates.has(dayBeforeMissedScheduledDate);
+    if (!hasDayBeforeMissed) {
+      return { frozenDates, completedDates, gemsSpent: 0, reason: "no_active_streak" };
+    }
   }
+
+  const nextCompletedDates = isCompletedDate
+    ? completedDates.filter((date) => date !== targetDate)
+    : completedDates;
 
   return {
-    frozenDates: normalizeDateList([...frozenDates, missedScheduledDate]),
+    frozenDates: normalizeDateList([...frozenDates, targetDate]),
+    completedDates: nextCompletedDates,
     gemsSpent: STREAK_FREEZE_GEM_COST,
     reason: "applied",
   };
@@ -586,21 +608,12 @@ export const useHabitStore = create(
               activeWeekdays
             );
             let newDates = completedDates;
-            let newFrozenDates = frozenDates;
+            const newFrozenDates = frozenDates;
 
             if (wasCompletedToday) {
               newDates = completedDates.filter((d) => d !== today);
             } else {
               newDates = normalizeDateList([...completedDates, today]);
-              const freezeResult = maybeConsumeFreezeForToday(
-                { ...habit, completedDates, frozenDates },
-                nextGems,
-                { manual: false }
-              );
-              if (freezeResult.gemsSpent > 0) {
-                newFrozenDates = freezeResult.frozenDates;
-                nextGems -= freezeResult.gemsSpent;
-              }
             }
 
             const nextStreak = calculateStreak(
@@ -661,23 +674,12 @@ export const useHabitStore = create(
               activeWeekdays
             );
             let newDates = completedDates;
-            let newFrozenDates = frozenDates;
+            const newFrozenDates = frozenDates;
 
             if (wasCompleted) {
               newDates = completedDates.filter((d) => d !== dateStr);
             } else {
               newDates = normalizeDateList([...completedDates, dateStr]);
-              if (dateStr === today) {
-                const freezeResult = maybeConsumeFreezeForToday(
-                  { ...habit, completedDates, frozenDates },
-                  nextGems,
-                  { manual: false }
-                );
-                if (freezeResult.gemsSpent > 0) {
-                  newFrozenDates = freezeResult.frozenDates;
-                  nextGems -= freezeResult.gemsSpent;
-                }
-              }
             }
 
             const nextStreak = calculateStreak(
@@ -734,9 +736,13 @@ export const useHabitStore = create(
 
           const safeGems = normalizeGems(state.gems);
           const activeWeekdays = normalizeActiveWeekdays(habit.activeWeekdays);
-          const freezeResult = maybeConsumeFreezeForToday(habit, safeGems, {
-            manual: true,
-          });
+          const freezeTargetDate = getFreezeTargetDateForToday(activeWeekdays);
+          const freezeResult = maybeConsumeFreezeForDate(
+            habit,
+            safeGems,
+            freezeTargetDate,
+            { requireActiveStreak: true }
+          );
           if (freezeResult.gemsSpent <= 0) {
             outcome = {
               ok: false,
@@ -748,8 +754,9 @@ export const useHabitStore = create(
 
           const completedDates = normalizeDateList(habit.completedDates);
           const newFrozenDates = freezeResult.frozenDates;
+          const newCompletedDates = freezeResult.completedDates ?? completedDates;
           const nextStreak = calculateStreak(
-            completedDates,
+            newCompletedDates,
             newFrozenDates,
             activeWeekdays
           );
@@ -768,10 +775,11 @@ export const useHabitStore = create(
               item.id === id
                 ? {
                     ...item,
+                    completedDates: newCompletedDates,
                     frozenDates: newFrozenDates,
                     completedToday:
                       isDateScheduled(today, activeWeekdays) &&
-                      completedDates.includes(today),
+                      newCompletedDates.includes(today),
                     streak: nextStreak,
                   }
                 : item
@@ -861,6 +869,169 @@ export const useHabitStore = create(
         return outcome;
       },
 
+      freezeDateForHabit: (id, dateStr) => {
+        if (!id) {
+          return {
+            ok: false,
+            reason: "not_found",
+            gemsSpent: 0,
+          };
+        }
+        if (typeof dateStr !== "string" || !DATE_PATTERN.test(dateStr)) {
+          return {
+            ok: false,
+            reason: "invalid_date",
+            gemsSpent: 0,
+          };
+        }
+
+        let outcome = {
+          ok: false,
+          reason: "not_found",
+          gemsSpent: 0,
+        };
+
+        set((state) => {
+          const habit = state.habits.find((item) => item.id === id);
+          if (!habit) return state;
+
+          const safeGems = normalizeGems(state.gems);
+          const activeWeekdays = normalizeActiveWeekdays(habit.activeWeekdays);
+          const freezeResult = maybeConsumeFreezeForDate(
+            habit,
+            safeGems,
+            dateStr,
+            { requireActiveStreak: false, allowCompletedDate: true }
+          );
+          if (freezeResult.gemsSpent <= 0) {
+            outcome = {
+              ok: false,
+              reason: freezeResult.reason || "unavailable",
+              gemsSpent: 0,
+            };
+            return state;
+          }
+
+          const completedDates = normalizeDateList(habit.completedDates);
+          const newCompletedDates = freezeResult.completedDates ?? completedDates;
+          const newFrozenDates = freezeResult.frozenDates;
+          const nextStreak = calculateStreak(
+            newCompletedDates,
+            newFrozenDates,
+            activeWeekdays
+          );
+          const nextGems = safeGems - freezeResult.gemsSpent;
+          const today = getToday();
+
+          outcome = {
+            ok: true,
+            reason: "applied",
+            gemsSpent: freezeResult.gemsSpent,
+          };
+
+          return {
+            gems: nextGems,
+            habits: state.habits.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    completedDates: newCompletedDates,
+                    frozenDates: newFrozenDates,
+                    completedToday:
+                      isDateScheduled(today, activeWeekdays) &&
+                      newCompletedDates.includes(today),
+                    streak: nextStreak,
+                  }
+                : item
+            ),
+          };
+        });
+
+        return outcome;
+      },
+
+      removeFreezeDateForHabit: (id, dateStr) => {
+        if (!id) {
+          return {
+            ok: false,
+            reason: "not_found",
+            gemsRefunded: 0,
+          };
+        }
+        if (typeof dateStr !== "string" || !DATE_PATTERN.test(dateStr)) {
+          return {
+            ok: false,
+            reason: "invalid_date",
+            gemsRefunded: 0,
+          };
+        }
+
+        let outcome = {
+          ok: false,
+          reason: "not_found",
+          gemsRefunded: 0,
+        };
+
+        set((state) => {
+          const habit = state.habits.find((item) => item.id === id);
+          if (!habit) return state;
+
+          const activeWeekdays = normalizeActiveWeekdays(habit.activeWeekdays);
+          const completedDates = normalizeDateList(habit.completedDates);
+          const frozenDates = normalizeDateList(habit.frozenDates);
+          if (!frozenDates.includes(dateStr)) {
+            outcome = {
+              ok: false,
+              reason: "no_freeze",
+              gemsRefunded: 0,
+            };
+            return state;
+          }
+
+          if (!isDateScheduled(dateStr, activeWeekdays)) {
+            outcome = {
+              ok: false,
+              reason: "off_day",
+              gemsRefunded: 0,
+            };
+            return state;
+          }
+
+          const newFrozenDates = frozenDates.filter((date) => date !== dateStr);
+          const nextStreak = calculateStreak(
+            completedDates,
+            newFrozenDates,
+            activeWeekdays
+          );
+          const nextGems = normalizeGems(state.gems) + STREAK_FREEZE_GEM_COST;
+          const today = getToday();
+
+          outcome = {
+            ok: true,
+            reason: "removed",
+            gemsRefunded: STREAK_FREEZE_GEM_COST,
+          };
+
+          return {
+            gems: nextGems,
+            habits: state.habits.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    frozenDates: newFrozenDates,
+                    completedToday:
+                      isDateScheduled(today, activeWeekdays) &&
+                      completedDates.includes(today),
+                    streak: nextStreak,
+                  }
+                : item
+            ),
+          };
+        });
+
+        return outcome;
+      },
+
       // Clear all habits (for debugging)
       clearAllHabits: () => {
         set({ habits: [], gems: 0 });
@@ -869,7 +1040,7 @@ export const useHabitStore = create(
     {
       name: "forge-habits-storage",
       storage: createJSONStorage(() => appStorage),
-      version: 2,
+      version: 3,
       migrate: (persistedState, version) =>
         migratePersistedState(persistedState, version),
     }

@@ -1,12 +1,22 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { View, Text, StyleSheet, Pressable, ScrollView } from "react-native";
+import { SvgXml } from "react-native-svg";
 import Calendar from "./Calendar";
 import BottomSheet from "./BottomSheet";
+import StreakFreezeIcon from "./StreakFreezeIcon";
 import { useTheme } from "../context/themeContext";
 import { STREAK_FREEZE_GEM_COST } from "../context/habitStore";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+const ACTION_ICON_SIZE = 22;
+const EDIT_ICON_XML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M 18.414062 2 C 18.158062 2 17.902031 2.0979687 17.707031 2.2929688 L 15.707031 4.2929688 L 14.292969 5.7070312 L 3 17 L 3 21 L 7 21 L 21.707031 6.2929688 C 22.098031 5.9019687 22.098031 5.2689063 21.707031 4.8789062 L 19.121094 2.2929688 C 18.926094 2.0979687 18.670063 2 18.414062 2 z M 18.414062 4.4140625 L 19.585938 5.5859375 L 18.292969 6.8789062 L 17.121094 5.7070312 L 18.414062 4.4140625 z M 15.707031 7.1210938 L 16.878906 8.2929688 L 6.171875 19 L 5 19 L 5 17.828125 L 15.707031 7.1210938 z"/></svg>`;
+const TRASH_ICON_XML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M 10 2 L 9 3 L 4 3 L 4 5 L 5 5 L 5 20 C 5 20.522222 5.1913289 21.05461 5.5683594 21.431641 C 5.9453899 21.808671 6.4777778 22 7 22 L 17 22 C 17.522222 22 18.05461 21.808671 18.431641 21.431641 C 18.808671 21.05461 19 20.522222 19 20 L 19 5 L 20 5 L 20 3 L 15 3 L 14 2 L 10 2 z M 7 5 L 17 5 L 17 20 L 7 20 L 7 5 z M 9 7 L 9 18 L 11 18 L 11 7 L 9 7 z M 13 7 L 13 18 L 15 18 L 15 7 L 13 7 z"/></svg>`;
+
+const withIconColor = (xml, color) =>
+  typeof color === "string" && color
+    ? xml.replace("<path ", `<path fill="${color}" `)
+    : xml;
 
 const parseDateValue = (value) => {
   if (typeof value === "string" && DATE_PATTERN.test(value)) {
@@ -23,6 +33,7 @@ function HabitSheet({
   habit,
   onClose,
   onDateToggle,
+  onDateLongPress,
   onEdit,
   onDelete,
   gems = 0,
@@ -44,6 +55,15 @@ function HabitSheet({
     activeWeekdays = ALL_WEEKDAYS,
   } = habit ?? {};
 
+  const editIconXml = useMemo(
+    () => withIconColor(EDIT_ICON_XML, theme.textPrimary),
+    [theme.textPrimary]
+  );
+  const trashIconXml = useMemo(
+    () => withIconColor(TRASH_ICON_XML, theme.error),
+    [theme.error]
+  );
+
   const startDateFormatted = useMemo(
     () =>
       new Intl.DateTimeFormat(undefined, {
@@ -57,7 +77,7 @@ function HabitSheet({
 
   const totalCompleted = completedDates.length;
   const canAffordFreeze = gems >= STREAK_FREEZE_GEM_COST;
-  const freezeTargetDate = (() => {
+  const freezeTargetDate = useMemo(() => {
     const date = new Date();
     const weekdaySet = new Set(
       Array.isArray(activeWeekdays) && activeWeekdays.length
@@ -80,15 +100,29 @@ function HabitSheet({
     }
 
     return null;
-  })();
-  const hasYesterdayFreeze =
-    !!freezeTargetDate && frozenDates.includes(freezeTargetDate);
+  }, [activeWeekdays]);
+  const hasYesterdayFreeze = useMemo(
+    () => !!freezeTargetDate && frozenDates.includes(freezeTargetDate),
+    [freezeTargetDate, frozenDates]
+  );
+  const freezeDisabled = useMemo(
+    () =>
+      hasYesterdayFreeze
+        ? !onRemoveFreeze
+        : !onManualFreeze || !canAffordFreeze,
+    [canAffordFreeze, hasYesterdayFreeze, onManualFreeze, onRemoveFreeze]
+  );
 
   const handleDatePress = useCallback((date) => {
-    if (habit && onDateToggle) {
+    if (id && onDateToggle) {
       onDateToggle(id, date);
     }
-  }, [habit, id, onDateToggle]);
+  }, [id, onDateToggle]);
+  const handleDateLongPress = useCallback((date) => {
+    if (id && onDateLongPress) {
+      onDateLongPress(id, date);
+    }
+  }, [id, onDateLongPress]);
 
   if (!habit) return null;
 
@@ -118,7 +152,11 @@ function HabitSheet({
           accessibilityRole="button"
           accessibilityLabel={`Edit ${title}`}
         >
-          <Text style={[styles.actionButtonText, { color: theme.textPrimary }]}>Edit Habit</Text>
+          <SvgXml
+            xml={editIconXml}
+            width={ACTION_ICON_SIZE}
+            height={ACTION_ICON_SIZE}
+          />
         </Pressable>
 
         <Pressable
@@ -127,45 +165,34 @@ function HabitSheet({
           accessibilityRole="button"
           accessibilityLabel={`Delete ${title}`}
         >
-          <Text style={[styles.actionButtonText, { color: theme.error }]}>Delete Habit</Text>
+          <SvgXml
+            xml={trashIconXml}
+            width={ACTION_ICON_SIZE}
+            height={ACTION_ICON_SIZE}
+          />
         </Pressable>
-      </View>
 
-      <View style={[styles.freezeCard, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
-        <View style={styles.freezeTextWrap}>
-          <Text style={[styles.freezeTitle, { color: theme.textPrimary }]}>Streak Freeze</Text>
-          <Text style={[styles.freezeSubtitle, { color: theme.textSecondary }]}>
-            Spend {STREAK_FREEZE_GEM_COST} gems to protect yesterday if you missed it.
-          </Text>
-          <Text style={[styles.freezeBalance, { color: theme.textMuted }]}>
-            Gems available: {gems}
-          </Text>
-        </View>
         <Pressable
           style={[
-            styles.freezeButton,
+            styles.actionButton,
             {
               backgroundColor: hasYesterdayFreeze
                 ? theme.surface
                 : canAffordFreeze
                 ? theme.accentStrong
-                : theme.surface,
+                : theme.surfaceMuted,
               borderColor: hasYesterdayFreeze
                 ? theme.accentStrong
                 : canAffordFreeze
                 ? theme.accentStrong
                 : theme.border,
             },
-            !hasYesterdayFreeze && !canAffordFreeze && styles.freezeButtonDisabled,
+            freezeDisabled && styles.freezeButtonDisabled,
           ]}
           onPress={() =>
             hasYesterdayFreeze ? onRemoveFreeze?.(id) : onManualFreeze?.(id)
           }
-          disabled={
-            hasYesterdayFreeze
-              ? !onRemoveFreeze
-              : !onManualFreeze || !canAffordFreeze
-          }
+          disabled={freezeDisabled}
           accessibilityRole="button"
           accessibilityLabel={
             hasYesterdayFreeze
@@ -173,23 +200,17 @@ function HabitSheet({
               : `Use streak freeze for ${title}`
           }
         >
-          <Text
-            style={[
-              styles.freezeButtonText,
-              {
-                color: hasYesterdayFreeze
-                  ? theme.accentStrong
-                  : canAffordFreeze
-                  ? theme.textOnAccent
-                  : theme.textMuted,
-              },
-            ]}
-          >
-            {hasYesterdayFreeze
-              ? `Remove Freeze (+${STREAK_FREEZE_GEM_COST})`
-              : `Freeze (-${STREAK_FREEZE_GEM_COST})`}
-          </Text>
+          <StreakFreezeIcon size={ACTION_ICON_SIZE + 2} />
         </Pressable>
+      </View>
+
+      <View style={[styles.freezeCard, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
+        <View style={styles.freezeTextWrap}>
+          <Text style={[styles.freezeTitle, { color: theme.textPrimary }]}>Streak Freeze</Text>
+          <Text style={[styles.freezeBalance, { color: theme.textMuted }]}>
+            Gems available: {gems}
+          </Text>
+        </View>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false}>
@@ -217,6 +238,7 @@ function HabitSheet({
             streakCount={streak}
             habitTitle={title}
             onDatePress={handleDatePress}
+            onDateLongPress={handleDateLongPress}
             showHeader={false}
             onHorizontalGestureStart={onCalendarGestureStart}
             onHorizontalGestureEnd={onCalendarGestureEnd}
@@ -233,6 +255,7 @@ function areEqual(prevProps, nextProps) {
     prevProps.habit === nextProps.habit &&
     prevProps.onClose === nextProps.onClose &&
     prevProps.onDateToggle === nextProps.onDateToggle &&
+    prevProps.onDateLongPress === nextProps.onDateLongPress &&
     prevProps.onEdit === nextProps.onEdit &&
     prevProps.onDelete === nextProps.onDelete &&
     prevProps.gems === nextProps.gems &&
@@ -287,10 +310,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   deleteButton: {},
-  actionButtonText: {
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
-  },
   freezeCard: {
     borderWidth: 1,
     borderRadius: 12,
@@ -305,29 +324,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "Inter_700Bold",
   },
-  freezeSubtitle: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontFamily: "Inter_400Regular",
-  },
   freezeBalance: {
     fontSize: 12,
     fontFamily: "Inter_500Medium",
   },
-  freezeButton: {
-    minHeight: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 12,
-  },
   freezeButtonDisabled: {
     opacity: 0.7,
-  },
-  freezeButtonText: {
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
   },
   statsRow: {
     flexDirection: "row",

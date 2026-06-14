@@ -46,6 +46,9 @@ const normalizeActiveWeekdays = (input) => {
   return weekdays.length > 0 ? weekdays : [...ALL_WEEKDAYS];
 };
 
+const toWeekdaySet = (activeWeekdays = ALL_WEEKDAYS) =>
+  new Set(normalizeActiveWeekdays(activeWeekdays));
+
 const epochDayToDateString = (value) => {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   const utcDate = new Date(Date.UTC(1970, 0, 1) + value * DAY_MS);
@@ -116,8 +119,7 @@ const getRewardForMilestone = (milestoneValue) => {
     return 0;
   }
 
-  const weekIndex = milestone / STREAK_REWARD_WEEK_LENGTH - 1;
-  const reward = STREAK_REWARD_BASE_GEMS * 2 ** weekIndex;
+  const reward = STREAK_REWARD_BASE_GEMS;
   if (!Number.isFinite(reward) || reward <= 0) {
     return 0;
   }
@@ -125,17 +127,19 @@ const getRewardForMilestone = (milestoneValue) => {
   return Math.floor(reward);
 };
 
-const isDateScheduled = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const isDateScheduledWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return false;
-  return new Set(normalizeActiveWeekdays(activeWeekdays)).has(parsedDate.getDay());
+  return weekdaySet.has(parsedDate.getDay());
 };
 
-const getScheduledDateAtOrBefore = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const isDateScheduled = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  isDateScheduledWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
+const getScheduledDateAtOrBeforeWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return null;
 
-  const weekdaySet = new Set(normalizeActiveWeekdays(activeWeekdays));
   for (let i = 0; i < MAX_SCHEDULE_SCAN_DAYS; i++) {
     if (weekdaySet.has(parsedDate.getDay())) {
       return formatLocalDate(parsedDate);
@@ -146,11 +150,13 @@ const getScheduledDateAtOrBefore = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
   return null;
 };
 
-const getPreviousScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const getScheduledDateAtOrBefore = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  getScheduledDateAtOrBeforeWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
+const getPreviousScheduledDateWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return null;
 
-  const weekdaySet = new Set(normalizeActiveWeekdays(activeWeekdays));
   parsedDate.setDate(parsedDate.getDate() - 1);
 
   for (let i = 0; i < MAX_SCHEDULE_SCAN_DAYS; i++) {
@@ -163,11 +169,13 @@ const getPreviousScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
   return null;
 };
 
-const getNextScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
+const getPreviousScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  getPreviousScheduledDateWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
+const getNextScheduledDateWithWeekdaySet = (dateStr, weekdaySet) => {
   const parsedDate = parseLocalDate(dateStr);
   if (!parsedDate) return null;
 
-  const weekdaySet = new Set(normalizeActiveWeekdays(activeWeekdays));
   parsedDate.setDate(parsedDate.getDate() + 1);
 
   for (let i = 0; i < MAX_SCHEDULE_SCAN_DAYS; i++) {
@@ -180,17 +188,20 @@ const getNextScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) => {
   return null;
 };
 
+const getNextScheduledDate = (dateStr, activeWeekdays = ALL_WEEKDAYS) =>
+  getNextScheduledDateWithWeekdaySet(dateStr, toWeekdaySet(activeWeekdays));
+
 const calculateMaximumHistoricalStreak = (
   completedDates,
   frozenDates = [],
   activeWeekdays = ALL_WEEKDAYS
 ) => {
-  const safeWeekdays = normalizeActiveWeekdays(activeWeekdays);
+  const weekdaySet = toWeekdaySet(activeWeekdays);
   const completed = normalizeCompletedDates(completedDates).filter((date) =>
-    isDateScheduled(date, safeWeekdays)
+    isDateScheduledWithWeekdaySet(date, weekdaySet)
   );
   const frozen = normalizeCompletedDates(frozenDates).filter((date) =>
-    isDateScheduled(date, safeWeekdays)
+    isDateScheduledWithWeekdaySet(date, weekdaySet)
   );
   if (completed.length === 0) return 0;
 
@@ -198,7 +209,7 @@ const calculateMaximumHistoricalStreak = (
   const frozenSet = new Set(frozen);
   const continuityDates = normalizeCompletedDates([...completed, ...frozen]);
   const earliestDate = continuityDates[continuityDates.length - 1];
-  const latestDate = getScheduledDateAtOrBefore(getToday(), safeWeekdays);
+  const latestDate = getScheduledDateAtOrBeforeWithWeekdaySet(getToday(), weekdaySet);
   if (!earliestDate || !latestDate || earliestDate > latestDate) return 0;
 
   let cursor = earliestDate;
@@ -221,7 +232,7 @@ const calculateMaximumHistoricalStreak = (
 
     if (cursor >= latestDate) break;
 
-    const nextCursor = getNextScheduledDate(cursor, safeWeekdays);
+    const nextCursor = getNextScheduledDateWithWeekdaySet(cursor, weekdaySet);
     if (!nextCursor || nextCursor === cursor) break;
     cursor = nextCursor;
   }
@@ -251,20 +262,20 @@ const calculateStreak = (
 ) => {
   if (!completedDates || completedDates.length === 0) return 0;
 
-  const safeWeekdays = normalizeActiveWeekdays(activeWeekdays);
+  const weekdaySet = toWeekdaySet(activeWeekdays);
   const today = getToday();
   const frozenSet = new Set(
     normalizeCompletedDates(frozenDates).filter((date) =>
-      isDateScheduled(date, safeWeekdays)
+      isDateScheduledWithWeekdaySet(date, weekdaySet)
     )
   );
 
   const sorted = normalizeCompletedDates(completedDates).filter((date) =>
-    isDateScheduled(date, safeWeekdays)
+    isDateScheduledWithWeekdaySet(date, weekdaySet)
   );
   const completedSet = new Set(sorted);
 
-  const cursorStart = getScheduledDateAtOrBefore(today, safeWeekdays);
+  const cursorStart = getScheduledDateAtOrBeforeWithWeekdaySet(today, weekdaySet);
   if (!cursorStart) return 0;
   if (!completedSet.has(cursorStart) && !frozenSet.has(cursorStart)) return 0;
 
@@ -274,7 +285,7 @@ const calculateStreak = (
   while (cursor) {
     if (completedSet.has(cursor) || frozenSet.has(cursor)) {
       streak += 1;
-      cursor = getPreviousScheduledDate(cursor, safeWeekdays);
+      cursor = getPreviousScheduledDateWithWeekdaySet(cursor, weekdaySet);
       continue;
     }
 

@@ -122,6 +122,7 @@ function Calendar({
   frozenDates = [],
   activeWeekdays = ALL_WEEKDAYS,
   onDatePress,
+  onDateLongPress,
   selectedDate,
   streakCount = 0,
   habitTitle = "Habit",
@@ -158,6 +159,11 @@ function Calendar({
     () => getMonthData(currentIndex),
     [currentIndex]
   );
+  const flatListExtraData = useMemo(
+    () => ({ completedDates, frozenDates, selectedDate, activeWeekdays }),
+    [activeWeekdays, completedDates, frozenDates, selectedDate]
+  );
+  const flatListStyle = useMemo(() => ({ width: gridWidth }), [gridWidth]);
   const { year: currentYear, month: currentMonth } = currentMonthData;
 
   // Calculate stats for current visible month
@@ -221,6 +227,7 @@ function Calendar({
   const isMomentumScrollingRef = useRef(false);
   const swipeStartIndexRef = useRef(MONTHS_BEFORE);
   const isUserPagingRef = useRef(false);
+  const longPressGuardRef = useRef({ date: null, at: 0 });
 
   const beginHorizontalGesture = useCallback(() => {
     if (isCalendarGestureActiveRef.current) return;
@@ -235,24 +242,6 @@ function Calendar({
     isCalendarGestureActiveRef.current = false;
     onHorizontalGestureEnd?.();
   }, [onHorizontalGestureEnd]);
-
-  const handleTouchStart = useCallback(() => {
-    beginHorizontalGesture();
-  }, [beginHorizontalGesture]);
-
-  const handleTouchEnd = useCallback(() => {
-    if (!isMomentumScrollingRef.current) {
-      isUserPagingRef.current = false;
-      endHorizontalGesture();
-    }
-  }, [endHorizontalGesture]);
-
-  const handleTouchCancel = useCallback(() => {
-    if (!isMomentumScrollingRef.current) {
-      isUserPagingRef.current = false;
-      endHorizontalGesture();
-    }
-  }, [endHorizontalGesture]);
 
   const handleScrollBeginDrag = useCallback(() => {
     beginHorizontalGesture();
@@ -327,9 +316,29 @@ function Calendar({
                   styles.dayCell,
                   { width: dayCellWidth, height: dayCellWidth },
                 ]}
-                onPress={() =>
-                  dayItem.day && onDatePress && onDatePress(dayItem.date)
-                }
+                delayLongPress={280}
+                onPress={() => {
+                  const guard = longPressGuardRef.current;
+                  if (
+                    guard.date === dayItem.date &&
+                    Date.now() - guard.at < 1200
+                  ) {
+                    longPressGuardRef.current = { date: null, at: 0 };
+                    return;
+                  }
+
+                  if (dayItem.day && onDatePress) {
+                    onDatePress(dayItem.date);
+                  }
+                }}
+                onLongPress={() => {
+                  if (!dayItem.day || !onDateLongPress) return;
+                  longPressGuardRef.current = {
+                    date: dayItem.date,
+                    at: Date.now(),
+                  };
+                  onDateLongPress(dayItem.date);
+                }}
                 disabled={!dayItem.day || dayItem.isFuture || !dayItem.scheduled}
               >
                 {dayItem.day !== null && (
@@ -404,6 +413,7 @@ function Calendar({
       frozenDatesSet,
       activeWeekdaySet,
       onDatePress,
+      onDateLongPress,
       selectedDate,
       dayCellWidth,
       gridWidth,
@@ -529,14 +539,11 @@ function Calendar({
         disableIntervalMomentum
         snapToInterval={gridWidth}
         snapToAlignment="start"
-        extraData={{ completedDates, frozenDates, selectedDate, activeWeekdays }}
-        style={{ width: gridWidth }}
+        extraData={flatListExtraData}
+        style={flatListStyle}
         windowSize={3}
         maxToRenderPerBatch={2}
         initialNumToRender={1}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchCancel}
         onScrollBeginDrag={handleScrollBeginDrag}
         onScrollEndDrag={handleScrollEndDrag}
         onMomentumScrollBegin={handleMomentumScrollBegin}
@@ -595,6 +602,7 @@ function areEqual(prevProps, nextProps) {
     prevProps.frozenDates === nextProps.frozenDates &&
     prevProps.activeWeekdays === nextProps.activeWeekdays &&
     prevProps.onDatePress === nextProps.onDatePress &&
+    prevProps.onDateLongPress === nextProps.onDateLongPress &&
     prevProps.selectedDate === nextProps.selectedDate &&
     prevProps.streakCount === nextProps.streakCount &&
     prevProps.habitTitle === nextProps.habitTitle &&

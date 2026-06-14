@@ -15,7 +15,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import { STREAK_FREEZE_GEM_COST, useHabitStore } from "../context/habitStore";
 import { useTheme } from "../context/themeContext";
 import { useShallow } from "zustand/react/shallow";
-import { triggerBubblePopHaptic } from "../utils/haptics";
+import { triggerBubblePopHaptic, triggerFreezeApplyHaptic } from "../utils/haptics";
 import {
   scheduleDailyHabitReminder,
   cancelHabitReminder,
@@ -59,6 +59,8 @@ export default function Anvil({ onPagerSwipeLockChange }) {
     toggleDateForHabit,
     useFreezeForHabit,
     removeFreezeForHabit,
+    freezeDateForHabit,
+    removeFreezeDateForHabit,
   } = useHabitStore(
     useShallow((state) => ({
       habits: state.habits,
@@ -71,6 +73,8 @@ export default function Anvil({ onPagerSwipeLockChange }) {
       toggleDateForHabit: state.toggleDateForHabit,
       useFreezeForHabit: state.useFreezeForHabit,
       removeFreezeForHabit: state.removeFreezeForHabit,
+      freezeDateForHabit: state.freezeDateForHabit,
+      removeFreezeDateForHabit: state.removeFreezeDateForHabit,
     }))
   );
   const { theme } = useTheme();
@@ -288,6 +292,66 @@ export default function Anvil({ onPagerSwipeLockChange }) {
       }
     },
     [toggleDateForHabit]
+  );
+
+  const handleFreezeDateForHabit = useCallback(
+    (id, dateStr) => {
+      const habit = useHabitStore.getState().habits.find((h) => h.id === id);
+      if (!habit || !dateStr) return;
+
+      const isFrozen = habit?.frozenDates?.includes(dateStr);
+      if (isFrozen) {
+        const removeResult = removeFreezeDateForHabit(id, dateStr);
+        if (removeResult?.ok) {
+          void triggerBubblePopHaptic();
+          Alert.alert(
+            "Freeze Removed",
+            `Removed freeze for ${dateStr} and refunded ${STREAK_FREEZE_GEM_COST} gems.`
+          );
+          return;
+        }
+        Alert.alert("Remove failed", "Unable to remove freeze for this date.");
+        return;
+      }
+
+      const freezeResult = freezeDateForHabit(id, dateStr);
+      if (freezeResult?.ok) {
+        void triggerFreezeApplyHaptic();
+        Alert.alert(
+          "Date Frozen",
+          `Used ${STREAK_FREEZE_GEM_COST} gems to freeze ${dateStr}.`
+        );
+        return;
+      }
+
+      const reason = freezeResult?.reason;
+      if (reason === "insufficient_gems") {
+        Alert.alert(
+          "Not enough gems",
+          `You need at least ${STREAK_FREEZE_GEM_COST} gems to freeze this date.`
+        );
+        return;
+      }
+      if (reason === "already_frozen") {
+        Alert.alert("Already frozen", "This date is already frozen.");
+        return;
+      }
+      if (reason === "off_day") {
+        Alert.alert("Off day", "This date is not part of the habit schedule.");
+        return;
+      }
+      if (reason === "future_date") {
+        Alert.alert("Future date", "You can only freeze past dates.");
+        return;
+      }
+      if (reason === "no_missed_day") {
+        Alert.alert("Already completed", "This date is already completed.");
+        return;
+      }
+
+      Alert.alert("Freeze unavailable", "Unable to freeze this date right now.");
+    },
+    [freezeDateForHabit, removeFreezeDateForHabit]
   );
 
   const handleManualFreeze = useCallback(
@@ -515,6 +579,7 @@ export default function Anvil({ onPagerSwipeLockChange }) {
         gems={gems}
         onClose={closeHabitSheet}
         onDateToggle={handleToggleDateForHabit}
+        onDateLongPress={handleFreezeDateForHabit}
         onEdit={handleEditFromSheet}
         onDelete={handleDeleteFromSheet}
         onManualFreeze={handleManualFreeze}

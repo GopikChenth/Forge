@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Platform, Vibration } from "react-native";
 
 let cachedHaptics = null;
 let didTryLoad = false;
@@ -36,3 +36,28 @@ export async function triggerBubblePopHaptic() {
   }
 }
 
+const wait = (durationMs) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, durationMs);
+  });
+
+export async function triggerFreezeApplyHaptic() {
+  const Haptics = getHaptics();
+
+  try {
+    if (Haptics) {
+      if (Platform.OS === "android") {
+        await Haptics.androidHaptics("long_press");
+      } else {
+        await Haptics.impact("rigid");
+      }
+    } else {
+      Vibration.vibrate(180);
+    }
+  } catch {
+    Vibration.vibrate(180);
+  }
+
+  await wait(170);
+  await triggerBubblePopHaptic();
+}
